@@ -4,7 +4,7 @@
 [spirit]
 name = "lingserve"
 kind = "ui"
-version = "2030.1.1"
+version = "2030.1.2"
 entry = "ling/main.ling"
 description = "LingServe: run many Ling, Flask and static sites side by side, watch traffic, console and events per site, freeze each site's app image and rewind its data like a wayback machine."
 keywords = ["server", "hosting", "vhost", "freeze", "supervisor"]
@@ -23,3 +23,6 @@ ling-lin = { email = "taellinglin@gmail.com" }
 language = "en"
 level    = "铁"
 source   = "."
+
+[root]
+core = { version = "2030.1", language = "en" }   # the fu.ling-lang.org build farm builds with the toolchain of this version
