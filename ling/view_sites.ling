@@ -1,0 +1,155 @@
+# view_sites.ling - the site list sidebar and the "All Sites" overview of one panel per site, which
+# doubles as the multi-out console.
+
+fn site_select(id) {
+    st_set("sel_site", id)
+    st_set("refresh_t", 0.0 - 10.0)
+}
+
+# start / stop / restart icon buttons for a site; x is the right edge
+fn site_icons(id, status, rx, y) {
+    bind running = status == "running" || status == "starting" || status == "unhealthy"
+    if u_icon_button("rs_" + id, rx - 22.0, y, 22.0, 20.0, "refresh", 11.0, C_TEXT, false) { cmd_site("restart", id) }
+    if u_hot(rx - 22.0, y, 22.0, 20.0) { u_tip("Restart") }
+    if running {
+        if u_icon_button("st_" + id, rx - 48.0, y, 22.0, 20.0, "stop", 11.0, C_RED, false) { cmd_site("stop", id) }
+        if u_hot(rx - 48.0, y, 22.0, 20.0) { u_tip("Stop") }
+    } else {
+        if u_icon_button("go_" + id, rx - 48.0, y, 22.0, 20.0, "play", 11.0, C_GREEN, false) { cmd_site("start", id) }
+        if u_hot(rx - 48.0, y, 22.0, 20.0) { u_tip("Start") }
+    }
+}
+
+# ── sidebar ──────────────────────────────────────────────────────────────────
+fn side_panel(x, y, w, h) {
+    g_rect(x, y, w, h, C_BG_SIDE)
+    g_rect(x + w - 1.0, y, 1.0, h, C_LINE)
+    bind rows = sites_rows()
+    ds_word(x + 12.0, y + 11.0, 10.0, "SITES", ds_col("ctl"), false)
+    g_text_r(x + w - 12.0, y + 11.0, 11.0, C_TEXT_DIM, num_str(len(rows)))
+    if u_button("add_site", x + 10.0, y + 32.0, w - 20.0, 26.0, "+  Add Site Folder", C_SEL) { do_action("site.add") }
+    if u_hot(x + 10.0, y + 32.0, w - 20.0, 26.0) { u_tip("Pick a folder holding a Ling / Flask / static site") }
+    bind hw = (w - 26.0) * 0.5
+    if u_button("start_all", x + 10.0, y + 64.0, hw, 22.0, "Start all", 0.0) { cmd_send("start_all", []) }
+    if u_button("stop_all", x + 16.0 + hw, y + 64.0, hw, 22.0, "Stop all", 0.0) { cmd_send("stop_all", []) }
+    u_hsep(x, y + 94.0, w - 1.0)
+    bind ly = y + 95.0
+    bind lh = h - 95.0
+    bind rh = 40.0
+    bind off = u_scroll_y("side_scroll", x, ly, w - 1.0, lh, len(rows) * rh + 6.0, st_get("side_off", 0.0))
+    st_set("side_off", off)
+    u_clip(x, ly, w - 1.0, lh)
+    bind cur = sel_id()
+    bind i = 0.0
+    while i < len(rows) {
+        bind r = list_get(rows, i)
+        bind id = lg(r, F_ID, "")
+        bind ry = ly + 3.0 + i * rh - off
+        if ry + rh >= ly && ry <= ly + lh {
+            bind hot = u_hot(x + 4.0, ry, w - 12.0, rh - 2.0)
+            if id == cur { g_rrect(x + 4.0, ry, w - 12.0, rh - 2.0, 3.0, C_SEL_ROW) }
+            else if hot { g_rrect(x + 4.0, ry, w - 12.0, rh - 2.0, 3.0, C_HOVER_ROW) }
+            bind st = lg(r, F_STATUS, "")
+            bind col = status_col(st)
+            g_disc(x + 18.0, ry + 14.0, 5.0, col)
+            if st == "running" { g_disc_a(x + 18.0, ry + 14.0, 8.0, col, 0.18) }
+            g_text_fit(x + 32.0, ry + 4.0, w - 112.0, 12.0, sel(id == cur, C_TEXT_STRONG, C_TEXT), lg(r, F_NAME, id))
+            bind sub = ":" + lg(r, F_PORT, "-") + "  " + st
+            g_text_fit(x + 32.0, ry + 21.0, w - 112.0, 10.0, C_TEXT_DIM, sub)
+            bind rpm = lgn(r, F_RPM)
+            if st == "running" || st == "unhealthy" { g_text_r(x + w - 16.0, ry + 5.0, 11.0, C_TEXT, num_str(floor(rpm)) + " /m") }
+            if lg(r, F_FROZEN, "0") == "1" { icon_draw("lock", x + w - 22.0, ry + 26.0, 9.0, C_VIOLET) }
+            if hot && u_pressed() { site_select(id) }
+            if hot && u_double() { tab_set(1.0) }
+        }
+        bind i = i + 1.0
+    }
+    if len(rows) < 1.0 {
+        g_text_c(x + w * 0.5, ly + 30.0, 11.0, C_TEXT_FAINT, "no sites yet")
+        g_text_c(x + w * 0.5, ly + 46.0, 11.0, C_TEXT_FAINT, "add a folder to begin")
+    }
+    u_unclip()
+}
+
+# ── one panel ─────────────────────────────────────────────────────────────────
+fn console_line_col(s) {
+    bind l = str_lower(s)
+    if str_find(l, "error") >= 0.0 || str_find(l, "fail") >= 0.0 || str_find(l, "panic") >= 0.0 || str_find(l, "exception") >= 0.0 || str_find(l, "crash") >= 0.0 { return C_RED }
+    if str_find(l, "warn") >= 0.0 { return C_YELLOW }
+    if str_find(l, "[sent]") >= 0.0 || str_find(l, "started") >= 0.0 || str_find(l, "healthy") >= 0.0 || str_find(l, "listening") >= 0.0 || str_find(l, "running on") >= 0.0 { return C_GREEN }
+    return C_TEXT_DIM
+}
+
+fn site_panel(r, x, y, w, h) {
+    bind id = lg(r, F_ID, "")
+    bind st = lg(r, F_STATUS, "")
+    bind col = status_col(st)
+    bind cur = id == sel_id()
+    g_rect(x, y, w, h, c_mix(C_BG_APP, 0.0, 0.2))
+    px_outline(x, y, w, h, sel(cur, ds_col("call"), ds_col("ink")), sel(cur, 0.9, 0.45))
+    if cur { ds_brackets(x, y, w, h, 7.0, ds_col("call")) }
+    # header
+    g_rect(x + 1.0, y + 1.0, w - 2.0, 27.0, c_mix(C_BG_SIDE, col, 0.07))
+    g_disc(x + 15.0, y + 14.0, 5.0, col)
+    g_text_fit(x + 28.0, y + 7.0, w - 150.0, 13.0, C_TEXT_STRONG, lg(r, F_NAME, id))
+    g_text_r(x + w - 78.0, y + 8.0, 11.0, C_TEXT_DIM, ":" + lg(r, F_PORT, "-"))
+    site_icons(id, st, x + w - 6.0, y + 4.0)
+    if u_hot(x, y, w - 90.0, 28.0) {
+        if u_pressed() { site_select(id) }
+        if u_double() { tab_set(1.0) }
+    }
+    # facts
+    bind up = sel(st == "running" || st == "unhealthy", fmt_dur(lgn(r, F_UP)), "-")
+    g_text(x + 10.0, y + 35.0, 11.0, col, st)
+    g_text(x + 10.0 + g_text_w(11.0, st) + 12.0, y + 35.0, 11.0, C_TEXT_DIM, "up " + up + "   " + fmt1(lgn(r, F_MEM)) + " MB   " + num_str(floor(lgn(r, F_RPM))) + " req/min")
+    if lg(r, F_FROZEN, "0") == "1" { icon_draw("lock", x + w - 14.0, y + 41.0, 10.0, C_VIOLET) }
+    # req/min sparkline
+    spark(x + 8.0, y + 52.0, w - 16.0, 34.0, tr_series(id, 1.0, 60.0), C_BLUE)
+    # console tail
+    bind lines = st_get("con:" + id, [])
+    bind n = len(lines)
+    bind cy = y + 92.0
+    bind chh = h - 100.0
+    px_rect(x + 8.0, cy, w - 16.0, chh, c_rgb(8.0, 9.0, 11.0))
+    px_outline(x + 8.0, cy, w - 16.0, chh, ds_col("ink"), 0.3)
+    bind rowsn = floor((chh - 6.0) / 13.0)
+    bind first = max(0.0, n - rowsn)
+    bind k = first
+    ds_clip_to(x + 9.0, cy + 1.0, w - 18.0, chh - 2.0)
+    while k < n {
+        bind ln = list_get(lines, k)
+        g_text_fit(x + 13.0, cy + 4.0 + (k - first) * 13.0, w - 28.0, 10.0, console_line_col(ln), ln)
+        bind k = k + 1.0
+    }
+    if n < 1.0 { g_text(x + 13.0, cy + 5.0, 10.0, C_TEXT_FAINT, "no console output yet") }
+    ds_clip_end()
+}
+
+fn all_sites_view(x, y, w, h) {
+    bind rows = sites_rows()
+    bind n = len(rows)
+    if n < 1.0 {
+        g_text_c(x + w * 0.5, y + h * 0.4, 14.0, C_TEXT_DIM, "No sites registered")
+        g_text_c(x + w * 0.5, y + h * 0.4 + 24.0, 12.0, C_TEXT_FAINT, "Use + Add Site Folder to watch a folder with a site in it.")
+        return 0.0
+    }
+    bind gap = 10.0
+    bind cols = max(1.0, floor((w - 10.0) / 400.0))
+    bind pw = (w - 10.0 - gap * (cols - 1.0) - 14.0) / cols
+    bind ph = 230.0
+    bind nrows = ceil(n / cols)
+    bind content = nrows * (ph + gap) + gap
+    bind off = u_scroll_y("all_scroll", x, y, w, h, content, st_get("all_off", 0.0))
+    st_set("all_off", off)
+    u_clip(x, y, w, h)
+    bind i = 0.0
+    while i < n {
+        bind c = i % cols
+        bind rr = floor(i / cols)
+        bind px = x + gap + c * (pw + gap)
+        bind py = y + gap + rr * (ph + gap) - off
+        if py + ph >= y && py <= y + h { site_panel(list_get(rows, i), px, py, pw, ph) }
+        bind i = i + 1.0
+    }
+    u_unclip()
+}

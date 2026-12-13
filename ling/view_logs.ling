@@ -1,0 +1,255 @@
+# view_logs.ling - the Console tab (one site's output) and the Events tab (the universal event viewer).
+
+fn lower_has(s, q) {
+    if q == "" { return true }
+    return str_find(str_lower(s), str_lower(q)) >= 0.0
+}
+
+# ── console selection: drag to select lines, Ctrl+A all, Ctrl+C / Copy button copies ──
+fn con_idx_at(my, cy, off, lh, n) {
+    return clampf(floor((my - cy - 5.0 + off) / lh), 0.0, max(0.0, n - 1.0))
+}
+
+fn con_sel_lo() {
+    bind a = st_get("con_a", 0.0 - 1.0)
+    bind b = st_get("con_b", 0.0 - 1.0)
+    return min(a, b)
+}
+fn con_sel_hi() {
+    bind a = st_get("con_a", 0.0 - 1.0)
+    bind b = st_get("con_b", 0.0 - 1.0)
+    return max(a, b)
+}
+fn con_has_sel() { return st_get("con_a", 0.0 - 1.0) >= 0.0 && st_get("con_b", 0.0 - 1.0) >= 0.0 }
+
+# copies the selected lines (or every shown line when nothing is selected) to the clipboard
+fn con_copy(shown) {
+    if len(shown) < 1.0 { return 0.0 }
+    bind lo = 0.0
+    bind hi = len(shown) - 1.0
+    if con_has_sel() {
+        bind lo = max(0.0, con_sel_lo())
+        bind hi = min(len(shown) - 1.0, con_sel_hi())
+    }
+    bind out = ""
+    bind i = lo
+    while i <= hi {
+        bind out = out + list_get(shown, i) + "\r\n"
+        bind i = i + 1.0
+    }
+    plat_clip_set(out)
+    st_set("status", "Copied " + num_str(hi - lo + 1.0) + " line(s) to the clipboard")
+    return 0.0
+}
+
+# ── console ──────────────────────────────────────────────────────────────────
+fn console_view(x, y, w, h) {
+    bind id = sel_id()
+    if id == "" { no_site_msg(x, y, w, h)  return 0.0 }
+    bind r = sel_row()
+    if st_get("con_sel_site", "") != id {
+        st_set("con_sel_site", id)
+        st_set("con_a", 0.0 - 1.0)
+        st_set("con_b", 0.0 - 1.0)
+        st_set("con_drag", 0.0)
+    }
+    g_text(x + 16.0, y + 15.0, 11.0, C_TEXT_DIM, "filter")
+    bind q = u_textfield("con_q", x + 58.0, y + 10.0, 260.0, 24.0, st_get("con_q", ""))
+    st_set("con_q", q)
+    bind follow = st_get("con_follow", 1.0) > 0.5
+    if u_check("con_follow", x + 336.0, y + 14.0, "Follow", follow) { st_set("con_follow", sel(follow, 0.0, 1.0)) }
+    bind lines = st_get("con:" + id, [])
+    bind shown = []
+    bind i = 0.0
+    while i < len(lines) {
+        bind ln = list_get(lines, i)
+        if lower_has(ln, q) { bind shown = list_push(shown, ln) }
+        bind i = i + 1.0
+    }
+    if u_button("con_copy", x + 420.0, y + 9.0, 116.0, 26.0, sel(con_has_sel(), "Copy selection", "Copy all"), 0.0) { con_copy(shown) }
+    if st_get("focus", "") == "" && u_ctrl() {
+        if key_pressed("c") { con_copy(shown) }
+        if key_pressed("a") && len(shown) > 0.0 {
+            st_set("con_a", 0.0)
+            st_set("con_b", len(shown) - 1.0)
+            st_set("con_follow", 0.0)
+        }
+    }
+    if st_get("focus", "") == "" && key_pressed("escape") { st_set("con_a", 0.0 - 1.0)  st_set("con_b", 0.0 - 1.0) }
+    bind selinfo = ""
+    if con_has_sel() { bind selinfo = num_str(min(len(shown), con_sel_hi() + 1.0) - max(0.0, con_sel_lo())) + " selected   " }
+    g_text_r(x + w - 16.0, y + 15.0, 11.0, C_TEXT_DIM, selinfo + num_str(len(shown)) + " of " + num_str(len(lines)) + " lines" + sel(w > 1250.0, "   " + sp("logs/" + id + "/console.log"), ""))
+    bind cy = y + 44.0
+    bind ch = h - 54.0
+    bind cx = x + 12.0
+    bind cw = w - 24.0
+    px_rect(cx, cy, cw, ch, c_rgb(8.0, 9.0, 11.0))
+    px_outline(cx, cy, cw, ch, ds_col("ink"), 0.5)
+    bind lh = 15.0
+    bind content = len(shown) * lh + 10.0
+    if u_hot(cx, cy, cw, ch) && u_scroll() != 0.0 { st_set("con_follow", 0.0) }
+    bind off = st_get("con_off", 0.0)
+    if st_get("con_follow", 1.0) > 0.5 { bind off = 1000000.0 }
+    # the true offset is clamped by u_scroll_y; estimate it so a click maps to the right line while following
+    bind maxo = max(0.0, content - ch)
+    bind offc = min(max(off, 0.0), maxo)
+    if u_pressed() && u_hot(cx + 1.0, cy + 1.0, cw - 14.0, ch - 2.0) && len(shown) > 0.0 {
+        bind hit = con_idx_at(u_my(), cy, offc, lh, len(shown))
+        if u_shift() && con_has_sel() { st_set("con_b", hit) } else {
+            st_set("con_a", hit)
+            st_set("con_b", hit)
+        }
+        st_set("con_drag", 1.0)
+        st_set("con_follow", 0.0)
+        bind off = offc
+    }
+    if st_get("con_drag", 0.0) > 0.5 {
+        if u_down() && len(shown) > 0.0 {
+            st_set("con_b", con_idx_at(u_my(), cy, offc, lh, len(shown)))
+            if u_my() < cy + 4.0 { bind off = max(0.0, offc - lh * 0.6) }
+            if u_my() > cy + ch - 4.0 { bind off = min(maxo, offc + lh * 0.6) }
+        } else { st_set("con_drag", 0.0) }
+    }
+    bind off = u_scroll_y("con_scroll", cx, cy, cw, ch, content, off)
+    st_set("con_off", off)
+    u_clip(cx + 1.0, cy + 1.0, cw - 14.0, ch - 2.0)
+    bind first = max(0.0, floor(off / lh))
+    bind last = min(len(shown), first + floor(ch / lh) + 2.0)
+    bind k = first
+    while k < last {
+        bind ln = list_get(shown, k)
+        bind ly = cy + 5.0 + k * lh - off
+        if con_has_sel() && k >= con_sel_lo() && k <= con_sel_hi() { px_rect(cx + 1.0, ly - 2.0, cw - 14.0, lh, ds_col("call"), 0.28) }
+        if str_len(ln) > 9.0 && str_slice(ln, 2.0, 1.0) == ":" && str_slice(ln, 5.0, 1.0) == ":" {
+            g_text(cx + 8.0, ly, 11.0, C_TEXT_FAINT, str_slice(ln, 0.0, 8.0))
+            g_text_fit(cx + 70.0, ly, cw - 100.0, 11.0, console_line_col(ln), str_slice(ln, 9.0, str_len(ln) - 9.0))
+        } else {
+            g_text_fit(cx + 8.0, ly, cw - 40.0, 11.0, console_line_col(ln), ln)
+        }
+        bind k = k + 1.0
+    }
+    if len(shown) < 1.0 { g_text(cx + 12.0, cy + 10.0, 11.0, C_TEXT_FAINT, "nothing to show") }
+    u_unclip()
+}
+
+# ── events ───────────────────────────────────────────────────────────────────
+fn ev_site_names() {
+    bind out = ["all sites"]
+    bind rows = sites_rows()
+    bind i = 0.0
+    while i < len(rows) {
+        bind out = list_push(out, lg(list_get(rows, i), F_ID, ""))
+        bind i = i + 1.0
+    }
+    return out
+}
+fn ev_src_names() { return ["all sources", "supervisor", "proxy", "freeze", "mail", "config", "engine"] }
+
+fn ev_level_col(l) {
+    if l == "error" { return C_RED }
+    if l == "warn" { return C_YELLOW }
+    return C_BLUE
+}
+
+# rebuild the filtered list when the log or a filter changed
+fn ev_filter() {
+    bind lvl = st_get("ev_lvl", 0.0)
+    bind sites = ev_site_names()
+    bind sidx = clampf(st_get("ev_site", 0.0), 0.0, len(sites) - 1.0)
+    bind srcs = ev_src_names()
+    bind sr = st_get("ev_src", 0.0)
+    bind q = st_get("ev_q", "")
+    bind sig = num_str(lvl) + "|" + num_str(sidx) + "|" + num_str(sr) + "|" + q + "|" + st_get("sig:rows:events", "")
+    if st_get("ev_sig", "") == sig && st_get("ev_dirty", 0.0) < 0.5 { return 0.0 }
+    st_set("ev_sig", sig)
+    st_set("ev_dirty", 0.0)
+    bind rows = st_get("rows:events", [])
+    bind out = []
+    bind want_site = sel(sidx > 0.5, list_get(sites, sidx), "")
+    bind want_src = sel(sr > 0.5, list_get(srcs, sr), "")
+    bind i = 0.0
+    while i < len(rows) {
+        bind r = list_get(rows, i)
+        bind l = lg(r, 1.0, "info")
+        bind keep = true
+        if lvl == 1.0 && l != "info" { bind keep = false }
+        if lvl == 2.0 && l != "warn" { bind keep = false }
+        if lvl == 3.0 && l != "error" { bind keep = false }
+        if want_site != "" && lg(r, 2.0, "") != want_site { bind keep = false }
+        if want_src != "" && lg(r, 3.0, "") != want_src { bind keep = false }
+        if keep && q != "" && !lower_has(lg(r, 4.0, "") + " " + lg(r, 2.0, ""), q) { bind keep = false }
+        if keep { bind out = list_push(out, r) }
+        bind i = i + 1.0
+    }
+    st_set("ev_f", out)
+    return 0.0
+}
+
+fn events_view(x, y, w, h) {
+    bind lvl = st_get("ev_lvl", 0.0)
+    bind lnames = ["All", "Info", "Warn", "Error"]
+    bind lcols = [C_TEXT, C_BLUE, C_YELLOW, C_RED]
+    bind cx = x + 14.0
+    bind i = 0.0
+    while i < 4.0 {
+        bind lw = g_text_w(11.0, list_get(lnames, i)) + 20.0
+        if u_chip("ev_l" + num_str(i), cx, y + 10.0, lw, 24.0, list_get(lnames, i), lvl == i, list_get(lcols, i)) { st_set("ev_lvl", i) }
+        bind cx = cx + lw + 4.0
+        bind i = i + 1.0
+    }
+    bind sites = ev_site_names()
+    bind pick = u_combo("ev_site_cb", cx + 8.0, y + 10.0, 170.0, 24.0, sites, st_get("ev_site", 0.0))
+    if pick >= 0.0 { st_set("ev_site", pick) }
+    bind pick = u_combo("ev_src_cb", cx + 186.0, y + 10.0, 140.0, 24.0, ev_src_names(), st_get("ev_src", 0.0))
+    if pick >= 0.0 { st_set("ev_src", pick) }
+    bind q = u_textfield("ev_q_f", cx + 334.0, y + 10.0, max(120.0, w - cx - 346.0 + x), 24.0, st_get("ev_q", ""))
+    st_set("ev_q", q)
+    ev_filter()
+    bind rows = st_get("ev_f", [])
+    bind n = len(rows)
+    bind cy = y + 44.0
+    bind ch = h - 54.0
+    bind bx = x + 12.0
+    bind bw = w - 24.0
+    px_rect(bx, cy, bw, ch, c_rgb(8.0, 9.0, 11.0))
+    px_outline(bx, cy, bw, ch, ds_col("ink"), 0.5)
+    g_text(bx + 10.0, cy + 6.0, 10.0, C_TEXT_FAINT, "TIME")
+    g_text(bx + 100.0, cy + 6.0, 10.0, C_TEXT_FAINT, "LEVEL")
+    g_text(bx + 160.0, cy + 6.0, 10.0, C_TEXT_FAINT, "SITE")
+    g_text(bx + 310.0, cy + 6.0, 10.0, C_TEXT_FAINT, "SOURCE")
+    g_text(bx + 392.0, cy + 6.0, 10.0, C_TEXT_FAINT, "MESSAGE")
+    g_text_r(bx + bw - 16.0, cy + 6.0, 10.0, C_TEXT_FAINT, num_str(n) + " events")
+    u_hsep(bx, cy + 22.0, bw)
+    bind lh = 19.0
+    bind vy = cy + 23.0
+    bind vh = ch - 24.0
+    bind content = n * lh + 8.0
+    bind off = st_get("ev_off", 0.0)
+    if st_get("ev_follow", 1.0) > 0.5 { bind off = 1000000.0 }
+    if u_hot(bx, vy, bw, vh) && u_scroll() != 0.0 { st_set("ev_follow", 0.0) }
+    bind off = u_scroll_y("ev_scroll", bx, vy, bw, vh, content, off)
+    st_set("ev_off", off)
+    if off >= max(0.0, content - vh) - 2.0 { st_set("ev_follow", 1.0) }
+    u_clip(bx + 1.0, vy, bw - 14.0, vh)
+    bind first = max(0.0, floor(off / lh))
+    bind last = min(n, first + floor(vh / lh) + 2.0)
+    bind k = first
+    while k < last {
+        bind r = list_get(rows, k)
+        bind ry = vy + 4.0 + k * lh - off
+        bind l = lg(r, 1.0, "info")
+        bind col = ev_level_col(l)
+        if k % 2.0 == 1.0 { g_rect_a(bx + 1.0, ry - 2.0, bw - 14.0, lh, C_WHITE, 0.025) }
+        bind ep = to_number(lg(r, 0.0, "0"))
+        g_text(bx + 10.0, ry, 11.0, C_TEXT_DIM, fmt_clock(ep))
+        g_rrect_a(bx + 96.0, ry - 1.0, 50.0, 15.0, 3.0, col, 0.2)
+        g_text(bx + 103.0, ry, 10.0, col, l)
+        bind sid = lg(r, 2.0, "-")
+        g_text_fit(bx + 160.0, ry, 140.0, 11.0, sel(sid == "-", C_TEXT_DIM, C_TEXT), sel(sid == "-", "engine", sid))
+        g_text(bx + 310.0, ry, 11.0, C_TEXT_DIM, lg(r, 3.0, ""))
+        g_text_fit(bx + 392.0, ry, bw - 420.0, 11.0, sel(l == "error", C_RED, sel(l == "warn", C_YELLOW, C_TEXT)), lg(r, 4.0, ""))
+        bind k = k + 1.0
+    }
+    if n < 1.0 { g_text(bx + 12.0, vy + 12.0, 11.0, C_TEXT_FAINT, "no events match") }
+    u_unclip()
+}

@@ -1,0 +1,252 @@
+# shell.ling - menu bar, popup menus, the page tab strip, the engine banner, the status bar and
+# tooltips. Menu item format: "Label|action|Shortcut|icon"; "-" separates.
+
+fn menu_titles() { return ["File", "View", "Site", "Engine", "Help"] }
+
+fn menu_def(m) {
+    if m == 0.0 {
+        return ["Add Site Folder...|site.add|Ctrl+N|folder_open", "Refresh Now|app.refresh|F5|refresh", "Open Home Folder|app.home||folder", "-", "Quit|app.quit|Ctrl+Q|x"]
+    }
+    if m == 1.0 {
+        return ["All Sites|tab.0|Ctrl+1|panel", "Overview|tab.1|Ctrl+2|info", "Traffic|tab.2|Ctrl+3|bars", "Console|tab.3|Ctrl+4|terminal", "Events|tab.4|Ctrl+5|text", "Timeline|tab.5|Ctrl+6|clock", "Mail|tab.6|Ctrl+7|file", "Config|tab.7|Ctrl+8|gear", "-", "Bigger Text|text.bigger|Ctrl+Shift+=|plus", "Smaller Text|text.smaller|Ctrl+Shift+-|minus", "Text Size 100%|text.reset|Ctrl+Shift+0|refresh"]
+    }
+    if m == 2.0 {
+        return ["Start|site.start|F6|play", "Stop|site.stop|F7|stop", "Restart|site.restart|F8|refresh", "-", "Commit Data Now|site.commit||save", "Stamp Clean Image|site.stamp||lock", "Verify Against Stamp|site.verify||check", "Heal App Files|site.heal||build", "Lock App Files|site.lock||lock", "Unlock App Files|site.unlock||key", "-", "Export .lingsite Bundle...|site.export||arrow_down", "Remove Site...|site.remove||trash"]
+    }
+    if m == 3.0 {
+        return ["Start Engine|engine.start||play", "Shut Down Engine|engine.shutdown||stop", "-", "Start All Sites|engine.start_all||play", "Stop All Sites|engine.stop_all||stop", "-", "Autostart at Login|engine.autostart||clock", "Remove Autostart|engine.autostart_off||x"]
+    }
+    return ["About LingServe|help.about||info", "State File Protocol|help.protocol||text"]
+}
+
+# 1 checked / 0 unchecked / -1 not checkable
+fn menu_check(action) {
+    if str_starts_with(action, "tab.") { return bool_num(to_number(str_slice(action, 4.0, 1.0)) == st_get("tab", 0.0)) }
+    if action == "engine.autostart" { return bool_num(st_get("d:autostart", "") == "login") }
+    return 0.0 - 1.0
+}
+
+fn menu_item_h(s) {
+    if s == "-" { return 7.0 }
+    return 22.0
+}
+fn menu_field(item, k) {
+    bind parts = str_split(item, "|")
+    if k >= len(parts) { return "" }
+    return list_get(parts, k)
+}
+
+fn menu_bar() {
+    bind W = get_width()
+    g_rect(0.0, 0.0, W, MENU_H, C_BG_PANEL)
+    u_hsep(0.0, MENU_H - 1.0, W)
+    icon_draw("globe", 13.0, 12.0, 13.0, C_GREEN)
+    bind titles = menu_titles()
+    bind x = 30.0
+    bind open = st_get("menu_open", 0.0 - 1.0)
+    bind i = 0.0
+    while i < len(titles) {
+        bind t = list_get(titles, i)
+        bind w = g_text_w(12.0, t) + 18.0
+        bind hot = u_hot(x, 0.0, w, MENU_H - 1.0)
+        bind col = menu_color(i)
+        if open == i || hot { g_rrect_a(x, 2.0, w, MENU_H - 5.0, 3.0, col, 0.28) }
+        g_text(x + 9.0, 5.0, 12.0, sel(open == i, C_TEXT_STRONG, col), t)
+        if hot && u_pressed() {
+            if open == i {
+                st_set("menu_open", 0.0 - 1.0)
+            } else {
+                st_set("menu_open", i)
+                st_set("menu_x", x)
+            }
+            st_set("menu_click_eat", 1.0)
+        } else if hot && open >= 0.0 && open != i {
+            st_set("menu_open", i)
+            st_set("menu_x", x)
+        }
+        bind x = x + w + 2.0
+        bind i = i + 1.0
+    }
+    bind ttl = "LingServe  -  " + p_base(st_get("home", ""))
+    g_text_r(W - 10.0, 5.0, 12.0, C_TEXT_DIM, g_fit(12.0, W * 0.4, ttl))
+}
+
+# draws a popup list at (x,y); returns the clicked action or ""
+fn popup_list(items, x, y, mcol) {
+    bind w = 210.0
+    bind h = 8.0
+    bind i = 0.0
+    while i < len(items) {
+        bind it = list_get(items, i)
+        bind h = h + menu_item_h(it)
+        if it != "-" {
+            bind sc = menu_field(it, 2)
+            bind w = max(w, 28.0 + g_text_w(12.0, menu_field(it, 0)) + sel(sc == "", 26.0, g_text_w(11.0, sc) + 36.0))
+        }
+        bind i = i + 1.0
+    }
+    bind W = get_width()
+    bind H = get_height()
+    bind w = min(w, W - 8.0)
+    if x + w > W { bind x = W - w - 2.0 }
+    bind vh = min(h, H - 8.0)
+    if y + vh > H - 2.0 { bind y = H - vh - 2.0 }
+    px_rrect(x + 2.0, y + 3.0, w, vh, 6.0, 0.0, 0.35)
+    g_rrect(x, y, w, vh, 5.0, C_POPUP)
+    g_rframe(x, y, w, vh, 5.0, C_POPUP_LINE)
+    if u_in(x, y, w, vh) { st_set("popup_hit", 1.0) }
+    bind out = ""
+    bind cy = y + 4.0
+    bind i = 0.0
+    while i < len(items) {
+        bind it = list_get(items, i)
+        bind ih = menu_item_h(it)
+        if it == "-" {
+            g_rect(x + 8.0, cy + 3.0, w - 16.0, 1.0, C_LINE)
+        } else {
+            bind label = menu_field(it, 0)
+            bind act = menu_field(it, 1)
+            bind shortcut = menu_field(it, 2)
+            bind icon = menu_field(it, 3)
+            bind hot = u_hot(x + 2.0, cy, w - 4.0, ih)
+            if hot { g_rrect_a(x + 3.0, cy, w - 6.0, ih, 3.0, mcol, 0.30) }
+            bind chk = menu_check(act)
+            if chk > 0.5 { g_rrect(x + 10.0, cy + 6.0, 10.0, 10.0, 2.0, mcol) }
+            else if icon != "" { icon_draw(icon, x + 15.0, cy + ih * 0.5, 11.0, mcol) }
+            g_text(x + 28.0, cy + 4.0, 12.0, sel(hot, C_TEXT_STRONG, C_TEXT), label)
+            if shortcut != "" { g_text_r(x + w - 10.0, cy + 5.0, 11.0, C_TEXT_DIM, shortcut) }
+            if hot && u_pressed() { bind out = act }
+        }
+        bind cy = cy + ih
+        bind i = i + 1.0
+    }
+    return out
+}
+
+fn menu_overlay() {
+    bind open = st_get("menu_open", 0.0 - 1.0)
+    if open < 0.0 { return "" }
+    st_set("blk", 0.0)
+    st_set("popup_hit", 0.0)
+    bind act = popup_list(menu_def(open), st_get("menu_x", 0.0), MENU_H - 2.0, menu_color(open))
+    if u_pressed() && act == "" && st_get("menu_click_eat", 0.0) < 0.5 {
+        if u_my() >= MENU_H && st_get("popup_hit", 0.0) < 0.5 { st_set("menu_open", 0.0 - 1.0) }
+    }
+    if key_pressed("escape") { st_set("menu_open", 0.0 - 1.0) }
+    st_set("menu_click_eat", 0.0)
+    if act != "" { st_set("menu_open", 0.0 - 1.0) }
+    return act
+}
+
+# ── page tabs ────────────────────────────────────────────────────────────────
+fn tab_names() { return ["All Sites", "Overview", "Traffic", "Console", "Events", "Timeline", "Mail", "Config"] }
+fn tab_icons() { return ["panel", "info", "bars", "terminal", "text", "clock", "file", "gear"] }
+
+fn tabs_row(x0, y, w) {
+    g_rect(x0, y, w, TABS_H, C_BG_SIDE)
+    u_hsep(x0, y + TABS_H - 1.0, w)
+    bind names = tab_names()
+    bind icons = tab_icons()
+    bind cur = st_get("tab", 0.0)
+    bind x = x0
+    bind i = 0.0
+    while i < len(names) {
+        bind nm = list_get(names, i)
+        bind tw = g_text_w(12.0, nm) + 44.0
+        bind on = i == cur
+        bind hot = u_hot(x, y, tw, TABS_H)
+        bind col = c_pal(i + 3.0)
+        if on {
+            g_rect(x, y, tw, TABS_H - 1.0, C_BG_APP)
+            g_rect(x, y, tw, 2.0, col)
+        } else if hot {
+            g_rect(x, y + 2.0, tw, TABS_H - 3.0, C_HOVER_ROW)
+        }
+        icon_draw(list_get(icons, i), x + 15.0, y + 15.0, 11.0, sel(on, col, C_TEXT_DIM))
+        g_text(x + 28.0, y + 9.0, 12.0, sel(on, C_TEXT_STRONG, C_TEXT_DIM), nm)
+        if hot && u_pressed() { tab_set(i) }
+        bind x = x + tw + 1.0
+        bind i = i + 1.0
+    }
+    bind sid = sel_id()
+    if sid != "" {
+        bind row = sel_row()
+        g_text_r(x0 + w - 12.0, y + 9.0, 12.0, C_TEXT_DIM, lg(row, F_NAME, sid))
+        g_disc(x0 + w - 24.0 - g_text_w(12.0, lg(row, F_NAME, sid)), y + 15.0, 4.0, status_col(lg(row, F_STATUS, "")))
+    }
+}
+fn tab_set(i) {
+    st_set("tab", i)
+    st_set("refresh_t", 0.0 - 10.0)
+}
+
+# ── the engine banner ────────────────────────────────────────────────────────
+fn banner_h() {
+    if daemon_alive() { return 0.0 }
+    return 34.0
+}
+fn engine_banner(x, y, w) {
+    if daemon_alive() { return 0.0 }
+    g_rect(x, y, w, 34.0, c_mix(C_BG_APP, C_RED, 0.16))
+    u_hsep(x, y + 33.0, w)
+    icon_draw("info", x + 18.0, y + 17.0, 13.0, C_RED)
+    bind msg = "The LingServe engine is not running. Sites are not supervised and no data is being recorded."
+    g_text_fit(x + 34.0, y + 10.0, w - 380.0, 12.0, C_TEXT_STRONG, msg)
+    bind bx = x + w - 340.0
+    if u_button("banner_start", bx, y + 5.0, 130.0, 24.0, "Start Engine", C_SEL) { do_action("engine.start") }
+    if u_check("banner_auto", bx + 144.0, y + 9.0, "Autostart at login", st_get("d:autostart", "") == "login") {
+        do_action(sel(st_get("d:autostart", "") == "login", "engine.autostart_off", "engine.autostart"))
+    }
+    return 34.0
+}
+
+# ── status bar ────────────────────────────────────────────────────────────────
+fn status_bar() {
+    bind W = get_width()
+    bind H = get_height()
+    bind y = H - STATUS_H
+    g_rect(0.0, y, W, STATUS_H, C_BG_PANEL)
+    u_hsep(0.0, y, W)
+    bind cur_status = st_get("status", "Ready")
+    if cur_status != st_get("status_seen", "") {
+        st_set("status_seen", cur_status)
+        st_set("status_t", st_get("now", 0.0))
+    }
+    bind age = st_get("now", 0.0) - st_get("status_t", 0.0)
+    bind fade = clampf((age - 6.0) / 6.0, 0.0, 1.0)
+    bind rx = W - 10.0
+    g_text_r(rx, y + 5.0, 11.0, C_TEXT_DIM, num_str(round(st_get("frame_ms", 0.0))) + " ms")
+    bind rx = rx - 56.0
+    bind alive = daemon_alive()
+    bind n = site_count()
+    bind run = count_status("running")
+    bind info = num_str(n) + " sites, " + num_str(run) + " running"
+    g_text_r(rx, y + 5.0, 11.0, C_TEXT, info)
+    bind rx = rx - g_text_w(11.0, info) - 18.0
+    if alive {
+        bind vp = st_get("d:vhost_port", "")
+        if vp != "" {
+            g_text_r(rx, y + 5.0, 11.0, C_TEXT_DIM, "vhost :" + vp)
+            bind rx = rx - g_text_w(11.0, "vhost :" + vp) - 18.0
+        }
+    }
+    bind et = sel(alive, "engine up " + fmt_dur(epoch_now() - to_number(st_get("d:started", num_str(epoch_now())))), "engine offline")
+    g_text_r(rx, y + 5.0, 11.0, sel(alive, C_GREEN, C_RED), et)
+    g_disc(rx - g_text_w(11.0, et) - 10.0, y + 11.0, 3.5, sel(alive, C_GREEN, C_RED))
+    bind rx = rx - g_text_w(11.0, et) - 30.0
+    g_text_fit(10.0, y + 5.0, max(60.0, rx - 20.0), 11.0, c_mix(C_TEXT, 4408131.0, fade * 0.8), cur_status)
+    return 0.0
+}
+
+fn draw_floating() {
+    bind tip = st_get("tip", "")
+    if tip != "" {
+        bind w = g_text_w(11.0, tip) + 14.0
+        bind tx = min(u_mx() + 14.0, get_width() - w - 4.0)
+        bind ty = min(u_my() + 18.0, get_height() - 26.0)
+        g_rrect(tx, ty, w, 20.0, 4.0, C_POPUP)
+        g_rframe(tx, ty, w, 20.0, 4.0, C_POPUP_LINE)
+        g_text(tx + 7.0, ty + 4.0, 11.0, C_TEXT, tip)
+    }
+    return 0.0
+}

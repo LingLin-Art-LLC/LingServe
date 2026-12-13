@@ -1,0 +1,25 @@
+# LingServe: a sandboxed site supervisor with frozen-image restore and a wayback timeline,
+# in the look of LingStationX. This is the control panel; the engine lives in engine/.
+
+[spirit]
+name = "lingserve"
+kind = "ui"
+version = "2030.1.1"
+entry = "ling/main.ling"
+description = "LingServe: run many Ling, Flask and static sites side by side, watch traffic, console and events per site, freeze each site's app image and rewind its data like a wayback machine."
+keywords = ["server", "hosting", "vhost", "freeze", "supervisor"]
+homepage = "https://ling-lang.org"
+license = "Apache-2.0 OR MIT"
+portable = "ling"
+# Desktop: Windows, Linux x64, macOS Intel, macOS Apple Silicon. "pios" is 64-bit Linux on ARM (Raspberry Pi 5, linux-arm64).
+targets = ["win", "lin", "mac", "macarm", "pios"]
+graphics = true
+includes = ["assets/font.ttf", "assets/fonts/*", "ling/*.ling", "docs/*.md"]
+
+[author]
+ling-lin = { email = "taellinglin@gmail.com" }
+
+[realm]
+language = "en"
+level    = "铁"
+source   = "."

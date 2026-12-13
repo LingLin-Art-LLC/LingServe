@@ -1,0 +1,192 @@
+# modals.ling - egui-style floating windows: confirm, text prompt, about. Also the text field.
+
+fn modal_open(name) {
+    st_set("modal", name)
+    st_set("modal_t0", st_get("now", 0.0))
+    st_set("focus", "")
+}
+fn modal_close() {
+    st_set("modal", "")
+    st_set("focus", "")
+}
+
+# window chrome; leaves the content origin in st wx, wy
+fn win_begin(title, w, h) {
+    bind W = get_width()
+    bind H = get_height()
+    bind x = max(4.0, floor((W - w) * 0.5))
+    bind y = max(4.0, floor((H - h) * 0.5) - 20.0)
+    g_rect_a(0.0, 0.0, W, H, 0.0, 0.45)
+    px_rrect(x + 3.0, y + 5.0, w, h, 8.0, 0.0, 0.5)
+    g_rrect(x, y, w, h, 7.0, C_BG_PANEL)
+    g_rframe(x, y, w, h, 7.0, C_POPUP_LINE)
+    g_rrect(x, y, w, 26.0, 7.0, 2434344.0)
+    g_rect(x, y + 14.0, w, 12.0, 2434344.0)
+    g_text(x + 12.0, y + 6.0, 13.0, C_TEXT_STRONG, title)
+    bind cbx = min(x + w, W - 4.0) - 26.0
+    bind hot = u_hot(cbx, y + 3.0, 20.0, 20.0)
+    if hot {
+        g_rrect(cbx, y + 3.0, 20.0, 20.0, 4.0, C_RED)
+        u_tip("Close (Esc)")
+    }
+    icon_draw("x", cbx + 10.0, y + 13.0, 10.0, C_TEXT_STRONG)
+    if hot && u_pressed() { modal_close() }
+    u_hsep(x, y + 26.0, w)
+    st_set("wx", x)
+    st_set("wy", y + 34.0)
+    st_set("ww", w)
+    st_set("wh", h - 34.0)
+}
+
+# text input field. returns the (possibly edited) value
+fn u_textfield(id, x, y, w, h, value) {
+    bind focused = st_get("focus", "") == id
+    bind hot = u_hot(x, y, w, h)
+    if focused && u_pressed() && !hot && st_get("blk", 0.0) < 0.5 {
+        st_set("focus", "")
+        bind focused = false
+    }
+    if hot && u_pressed() && !focused {
+        st_set("focus", id)
+        text_set(value)
+        st_set("text_owner", id)
+        bind focused = true
+    }
+    if focused && st_get("text_owner", "") != id {
+        text_set(value)
+        st_set("text_owner", id)
+    }
+    bind v = value
+    if focused {
+        bind v = str_replace(text_poll(), "\t", "")
+        if u_ctrl() && key_pressed("v") {
+            bind v = v + clipboard_get()
+            text_set(v)
+        }
+    }
+    g_rrect(x, y, w, h, 3.0, C_BG_DEEP)
+    g_rframe(x, y, w, h, 3.0, sel(focused, C_BLUE, C_LINE))
+    bind shown = v
+    if st_get("tf_mask", 0.0) > 0.5 && st_get("focus", "") == id || st_get("tf_mask_id", "") == id {
+        bind shown = ""
+        bind mi = 0.0
+        while mi < str_len(v) {
+            bind shown = shown + "*"
+            bind mi = mi + 1.0
+        }
+    }
+    bind tw = g_text_w(12.0, shown)
+    bind tx = x + 6.0
+    if focused && tw > w - 12.0 { bind tx = x + w - 6.0 - tw }
+    ds_clip_to(x + 2.0, y, w - 4.0, h)
+    g_text(tx, y + (h - 12.0) * 0.5 - 1.0, 12.0, C_TEXT_STRONG, shown)
+    ds_clip_end()
+    if focused {
+        bind cx = min(tx + tw, x + w - 6.0)
+        if floor(st_get("now", 0.0) * 2.0) % 2.0 < 0.5 { g_rect(cx, y + 4.0, 1.0, h - 8.0, C_TEXT_STRONG) }
+    }
+    if hot { st_set("cursor_hand", 1.0) }
+    return v
+}
+
+# ── confirm ───────────────────────────────────────────────────────────────────
+fn confirm_open(title, message, act, a1, a2) {
+    st_set("cf_title", title)
+    st_set("cf_msg", message)
+    st_set("cf_act", act)
+    st_set("cf_a1", a1)
+    st_set("cf_a2", a2)
+    st_set("cf_ok", "Confirm")
+    modal_open("confirm")
+}
+fn modal_confirm() {
+    win_begin(st_get("cf_title", "Confirm"), 460.0, 170.0)
+    bind x = st_get("wx", 0.0)
+    bind y = st_get("wy", 0.0)
+    bind w = st_get("ww", 0.0)
+    g_text_wrap(x + 16.0, y + 8.0, w - 32.0, 12.0, C_TEXT, st_get("cf_msg", ""))
+    bind by = y + st_get("wh", 0.0) - 38.0
+    if u_button("cf_no", x + w - 236.0, by, 100.0, 26.0, "Cancel", 0.0) { modal_close() }
+    bind danger = c_rgb(237.0, 74.0, 55.0)
+    if u_button("cf_yes", x + w - 124.0, by, 108.0, 26.0, st_get("cf_ok", "OK"), danger) || key_pressed("enter") {
+        bind act = st_get("cf_act", "")
+        bind a1 = st_get("cf_a1", "")
+        bind a2 = st_get("cf_a2", "")
+        modal_close()
+        do_confirmed(act, a1, a2)
+    }
+}
+
+# ── remove gate: system password (Windows account password, or sudo on Linux/macOS) ──
+fn auth_open(id, name) {
+    st_set("au_id", id)
+    st_set("au_name", name)
+    st_set("au_pw", "")
+    st_set("tf_mask_id", "au_pw")
+    modal_open("auth")
+}
+fn modal_auth() {
+    win_begin("Remove site", 460.0, 190.0)
+    bind x = st_get("wx", 0.0)
+    bind y = st_get("wy", 0.0)
+    bind w = st_get("ww", 0.0)
+    g_text_wrap(x + 16.0, y + 8.0, w - 32.0, 12.0, C_TEXT, "Removing " + st_get("au_name", "") + " needs your system password. Files and data stay where they are; only the registration is dropped.")
+    bind pw = u_textfield("au_pw", x + 16.0, y + 62.0, w - 32.0, 26.0, st_get("au_pw", ""))
+    st_set("au_pw", pw)
+    bind by = y + st_get("wh", 0.0) - 38.0
+    if u_button("au_no", x + w - 236.0, by, 100.0, 26.0, "Cancel", 0.0) {
+        st_set("au_pw", "")
+        modal_close()
+    }
+    bind danger = c_rgb(237.0, 74.0, 55.0)
+    if u_button("au_yes", x + w - 124.0, by, 108.0, 26.0, "Remove", danger) || key_pressed("enter") {
+        bind id = st_get("au_id", "")
+        bind sec = st_get("au_pw", "")
+        st_set("au_pw", "")
+        modal_close()
+        cmd_send("remove", [id, sec])
+        status("remove sent; the engine checks the password (see Events)")
+    }
+}
+
+# ── about ─────────────────────────────────────────────────────────────────────
+fn modal_about() {
+    win_begin("About LingServe", 480.0, 230.0)
+    bind x = st_get("wx", 0.0)
+    bind y = st_get("wy", 0.0)
+    bind w = st_get("ww", 0.0)
+    ds_word(x + 16.0, y + 6.0, 16.0, "LINGSERVE", ds_col("ctl"), false)
+    g_text(x + 16.0, y + 34.0, 12.0, C_TEXT, "Sandboxed site supervisor, frozen-image restore and wayback timeline for Ling sites.")
+    g_text_wrap(x + 16.0, y + 58.0, w - 32.0, 12.0, C_TEXT_DIM, "This window only reads the engine's state files and drops command files; the engine (bin\\lingserved.exe) does the work and keeps running when the panel is closed.")
+    u_kv(x + 16.0, y + 112.0, w - 32.0, "state home", st_get("home", ""))
+    u_kv(x + 16.0, y + 130.0, w - 32.0, "engine", sel(daemon_alive(), "up, pid " + st_get("d:pid", "?"), "offline"))
+    u_kv(x + 16.0, y + 148.0, w - 32.0, "version", st_get("d:version", "unknown"))
+    if u_button("ab_ok", x + w - 108.0, y + st_get("wh", 0.0) - 38.0, 92.0, 26.0, "Close", 0.0) { modal_close() }
+}
+
+fn modal_protocol() {
+    win_begin("State file protocol", 560.0, 300.0)
+    bind x = st_get("wx", 0.0)
+    bind y = st_get("wy", 0.0)
+    bind w = st_get("ww", 0.0)
+    bind lines = ["state/daemon.tsv     engine pid, version, now, vhost_port", "state/sites.tsv      one row per site (24 columns)", "state/traffic_<id>.tsv   per-minute buckets", "state/top_<id>.tsv, timeline_<id>.tsv, mail_<id>.tsv, info_<id>.tsv", "logs/events.tsv      universal event log", "logs/<id>/console.log, access.log", "cmd/*.cmd            commands from this panel (one TAB line)", "hosts.map            domain -> loopback front, read by Horizon"]
+    bind i = 0.0
+    while i < len(lines) {
+        g_text(x + 16.0, y + 6.0 + i * 20.0, 12.0, C_TEXT, list_get(lines, i))
+        bind i = i + 1.0
+    }
+    g_text(x + 16.0, y + 176.0, 11.0, C_TEXT_DIM, "full spec: LingServe\\docs\\PROTOCOL.md")
+    if u_button("pr_ok", x + w - 108.0, y + st_get("wh", 0.0) - 38.0, 92.0, 26.0, "Close", 0.0) { modal_close() }
+}
+
+fn modal_overlay() {
+    bind m = st_get("modal", "")
+    if m == "" { return 0.0 }
+    st_set("blk", sel(st_get("cb_open", "") != "", 1.0, 0.0))
+    if m == "confirm" { modal_confirm() }
+    else if m == "auth" { modal_auth() }
+    else if m == "about" { modal_about() }
+    else if m == "protocol" { modal_protocol() }
+    if key_pressed("escape") && st_get("cb_open", "") == "" { modal_close() }
+    return 0.0
+}

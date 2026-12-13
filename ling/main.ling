@@ -1,0 +1,26 @@
+# LingServe - sandboxed site supervisor, frozen-image restore and wayback timeline for Ling sites.
+# This is the control panel; the engine (bin\lingserved.exe) does the work. See docs/PROTOCOL.md.
+# Run:  ling run --interp ling/main.ling      (from the LingServe folder; run.bat does this)
+# Look: the LingStationX / LingCoder egui-dark chrome with the ROYGBIV menu keys.
+
+use "plat_desktop.ling"
+use "util.ling"
+use "theme.ling"
+use "core.ling"
+use "ds.ling"
+use "icons.ling"
+use "model.ling"
+use "charts.ling"
+use "shell.ling"
+use "modals.ling"
+use "view_sites.ling"
+use "view_site.ling"
+use "view_traffic.ling"
+use "view_logs.ling"
+use "view_freeze.ling"
+use "actions.ling"
+use "app.ling"
+
+bind start = do {
+    app_main()
+}

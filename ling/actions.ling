@@ -1,0 +1,106 @@
+# actions.ling - menu / shortcut dispatch and the engine launcher.
+
+fn engine_start() {
+    bind exe = p_join(app_root(), "bin/lingserved.exe")
+    if !file_exists(exe) {
+        status("bin\\lingserved.exe not found - build the engine first (engine\\build.ps1)")
+        return 0.0
+    }
+    fs_mkdir(sp("logs"))
+    bind cmd = "set \"LINGSERVE_HOME=" + str_replace(st_get("home", ""), "/", "\\") + "\" && \"" + str_replace(exe, "/", "\\") + "\""
+    bind h = plat_job_shell(cmd, str_replace(p_dir(exe), "/", "\\"), sp("logs/engine_start.log"))
+    if h < 0.0 { status("could not start the engine, see logs/engine_start.log") } else { status("starting the engine...") }
+    st_set("refresh_t", 0.0 - 10.0)
+    return 0.0
+}
+
+fn do_action(act) {
+    if str_starts_with(act, "tab.") {
+        tab_set(to_number(str_slice(act, 4.0, 1.0)))
+        return 0.0
+    }
+    bind id = sel_id()
+    if act == "site.add" {
+        bind start = st_get("last_add_dir", plat_home())
+        bind d = plat_dlg_folder("Add a site folder", start)
+        if d != "" {
+            st_set("last_add_dir", p_dir(d))
+            cmd_send("add", [p_norm(d)])
+        }
+        return 0.0
+    }
+    if act == "app.refresh" { model_refresh(true)  status("refreshed")  return 0.0 }
+    if act == "app.home" { plat_reveal(st_get("home", ""))  return 0.0 }
+    if act == "app.quit" { st_set("quit", 1.0)  return 0.0 }
+    if act == "text.bigger" { text_size_set(text_k() + 0.1)  return 0.0 }
+    if act == "text.smaller" { text_size_set(text_k() - 0.1)  return 0.0 }
+    if act == "text.reset" { text_size_set(1.0)  return 0.0 }
+    if act == "engine.start" { engine_start()  return 0.0 }
+    if act == "engine.shutdown" { cmd_send("shutdown", [])  return 0.0 }
+    if act == "engine.start_all" { cmd_send("start_all", [])  return 0.0 }
+    if act == "engine.stop_all" { cmd_send("stop_all", [])  return 0.0 }
+    if act == "engine.autostart" { cmd_send("autostart_install", ["login"])  return 0.0 }
+    if act == "engine.autostart_off" { cmd_send("autostart_install", ["none"])  return 0.0 }
+    if act == "help.about" { modal_open("about")  return 0.0 }
+    if act == "help.protocol" { modal_open("protocol")  return 0.0 }
+    if str_starts_with(act, "site.") {
+        if id == "" {
+            status("select a site first")
+            return 0.0
+        }
+        bind verb = str_slice(act, 5.0, str_len(act) - 5.0)
+        if verb == "export" {
+            bind dest = plat_dlg_save("Export site bundle", "lingsite", id + ".lingsite", plat_home())
+            if dest != "" { cmd_send("export", [id, p_norm(dest)]) }
+            return 0.0
+        }
+        if verb == "remove" {
+            if true {
+                auth_open(id, lg(sel_row(), F_NAME, id))
+                return 0.0
+            }
+            confirm_open("Remove site", "Stop managing " + lg(sel_row(), F_NAME, id) + "? The folder, its data and its snapshots stay where they are; only the registration is dropped.", "remove", id, "")
+            st_set("cf_ok", "Remove (UAC)")
+            return 0.0
+        }
+        if verb == "stamp" {
+            confirm_open("Stamp clean image", "Record the app files as they are now as the clean image for " + lg(sel_row(), F_NAME, id) + ".", "stamp", id, "")
+            st_set("cf_ok", "Stamp")
+            return 0.0
+        }
+        cmd_send(verb, [id])
+        return 0.0
+    }
+    return 0.0
+}
+
+fn do_confirmed(act, a1, a2) {
+    if act == "remove" { cmd_send("remove", [a1]) }
+    if act == "stamp" { cmd_send("stamp", [a1]) }
+    if act == "restore" { cmd_send("restore", [a1, a2]) }
+    return 0.0
+}
+
+fn keyboard() {
+    if st_get("focus", "") != "" { return 0.0 }
+    bind ct = u_ctrl()
+    if ct {
+        bind d = 0.0
+        while d < 8.0 {
+            if key_pressed(num_str(d + 1.0)) { tab_set(d) }
+            bind d = d + 1.0
+        }
+        if key_pressed("n") { do_action("site.add") }
+        if key_pressed("q") { st_set("quit", 1.0) }
+        if u_shift() {
+            if key_pressed("equals") { do_action("text.bigger") }
+            if key_pressed("minus") { do_action("text.smaller") }
+            if key_pressed("0") { do_action("text.reset") }
+        }
+    }
+    if key_pressed("f5") { do_action("app.refresh") }
+    if key_pressed("f6") { do_action("site.start") }
+    if key_pressed("f7") { do_action("site.stop") }
+    if key_pressed("f8") { do_action("site.restart") }
+    return 0.0
+}

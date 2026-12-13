@@ -1,0 +1,73 @@
+# theme.ling - LingServe colours and layout: the LingStationX / LingCoder egui-dark chrome with the
+# ROYGBIV keys. Colours are packed numbers (r*65536 + g*256 + b).
+
+bind MENU_H = 24.0
+bind TABS_H = 30.0
+bind STATUS_H = 22.0
+bind SIDE_MIN = 210.0
+
+bind C_BG_APP = 1776411.0
+bind C_BG_PANEL = 1776411.0
+bind C_BG_DEEP = 657930.0
+bind C_BG_SIDE = 1447706.0
+bind C_LINE = 3947580.0
+bind C_LINE_SOFT = 2763826.0
+bind C_TEXT = 13488344.0
+bind C_TEXT_DIM = 9212056.0
+bind C_TEXT_FAINT = 5855577.0
+bind C_TEXT_STRONG = 16119285.0
+bind C_BTN = 3947580.0
+bind C_BTN_HOV = 4868682.0
+bind C_BTN_ACT = 2960685.0
+bind C_SEL = 23680.0
+bind C_SEL_ROW = 2503756.0
+bind C_HOVER_ROW = 1975340.0
+bind C_RULER = 1184792.0
+bind C_HDR_LINE = 1842722.0
+bind C_POPUP = 1973794.0
+bind C_POPUP_LINE = 4605518.0
+bind C_WHITE = 16777215.0
+
+bind C_RED = 15551031.0
+bind C_ORANGE = 16225310.0
+bind C_YELLOW = 16242758.0
+bind C_GREEN = 4573296.0
+bind C_BLUE = 3910379.0
+bind C_INDIGO = 4875480.0
+bind C_VIOLET = 10114006.0
+bind C_GREY = 6908265.0
+
+bind C_MENU_FILE = 15417396.0
+bind C_MENU_VIEW = 16108870.0
+bind C_MENU_SITE = 5294200.0
+bind C_MENU_ENGINE = 3910379.0
+bind C_MENU_HELP = 7885010.0
+
+fn menu_color(i) {
+    if i < 0.5 { return C_MENU_FILE }
+    if i < 1.5 { return C_MENU_VIEW }
+    if i < 2.5 { return C_MENU_SITE }
+    if i < 3.5 { return C_MENU_ENGINE }
+    return C_MENU_HELP
+}
+
+fn c_pal(i) {
+    bind k = floor(i) % 7.0
+    if k < 0.5 { return C_RED }
+    if k < 1.5 { return C_ORANGE }
+    if k < 2.5 { return C_YELLOW }
+    if k < 3.5 { return C_GREEN }
+    if k < 4.5 { return C_BLUE }
+    if k < 5.5 { return C_INDIGO }
+    return C_VIOLET
+}
+
+# status word -> dot colour
+fn status_col(s) {
+    if s == "running" { return C_GREEN }
+    if s == "starting" || s == "unhealthy" { return C_YELLOW }
+    if s == "crashed" { return C_RED }
+    if s == "external" { return C_BLUE }
+    if s == "frozen-dirty" { return C_ORANGE }
+    return C_GREY
+}

@@ -1,0 +1,196 @@
+# view_freeze.ling - the Timeline tab (wayback for a site's data, stamp / verify / heal / lock) and the
+# Mail tab (the site's mail_outbox queue).
+
+fn files_txt(n) {
+    if n == "1" { return "1 file" }
+    return n + " files"
+}
+fn tl_rows(id) { return st_get("tl:" + id, []) }
+
+fn tl_kind_col(k) {
+    if k == "stamp" { return C_VIOLET }
+    if k == "restore" { return C_ORANGE }
+    if k == "heal" { return C_GREEN }
+    return C_BLUE
+}
+
+fn tl_buttons(id, r, x, y) {
+    bind bx = x
+    if u_button("tl_commit", bx, y, 120.0, 26.0, "Commit now", 0.0) { cmd_site("commit", id) }
+    if u_hot(bx, y, 120.0, 26.0) { u_tip("Record the data as it is now as a timeline commit") }
+    bind bx = bx + 126.0
+    if u_button("tl_stamp", bx, y, 110.0, 26.0, "Stamp image", 0.0) {
+        confirm_open("Stamp clean image", "Record the app files as they are now as the clean image for " + lg(r, F_NAME, id) + ". User data paths are not part of the image; Heal and Restore will bring the app back to exactly this state.", "stamp", id, "")
+        st_set("cf_ok", "Stamp")
+    }
+    bind bx = bx + 116.0
+    if u_button("tl_verify", bx, y, 90.0, 26.0, "Verify", 0.0) { cmd_site("verify", id) }
+    bind bx = bx + 96.0
+    if u_button("tl_heal", bx, y, 90.0, 26.0, "Heal", 0.0) { cmd_site("heal", id) }
+    if u_hot(bx, y, 90.0, 26.0) { u_tip("Put drifted app files back from the stamp") }
+    bind bx = bx + 96.0
+    bind locked = lg(r, F_LOCKED, "0") == "1"
+    if u_button("tl_lock", bx, y, 100.0, 26.0, sel(locked, "Unlock", "Lock"), sel(locked, 0.0, C_SEL)) { cmd_site(sel(locked, "unlock", "lock"), id) }
+    if u_hot(bx, y, 100.0, 26.0) { u_tip(sel(locked, "App files may change again", "Enforce the stamp on every start, app files read-only")) }
+    bind bx = bx + 106.0
+    if u_button("tl_export", bx, y, 100.0, 26.0, "Export...", 0.0) { do_action("site.export") }
+    if u_hot(bx, y, 100.0, 26.0) { u_tip("Write a portable .lingsite bundle for a fresh LingOS") }
+}
+
+# the Wayback scrubber: commits placed by time, drag to choose one
+fn tl_scrubber(x, y, w, rows, sel_i) {
+    bind n = len(rows)
+    px_rect(x, y, w, 56.0, c_rgb(10.0, 12.0, 16.0))
+    px_outline(x, y, w, 56.0, ds_col("ink"), 0.5)
+    if n < 1.0 {
+        g_text_c(x + w * 0.5, y + 22.0, 11.0, C_TEXT_FAINT, "no commits yet - data changes are recorded once the engine sees them")
+        return sel_i
+    }
+    bind e0 = lgn(list_get(rows, 0.0), 1.0)
+    bind e1 = lgn(list_get(rows, n - 1.0), 1.0)
+    bind span = max(1.0, e1 - e0)
+    bind gx = x + 16.0
+    bind gw = w - 32.0
+    px_hline(gx, y + 30.0, gw, ds_col("ink"), 0.8)
+    bind i = 0.0
+    while i < n {
+        bind r = list_get(rows, i)
+        bind t = sel(n < 2.0, 0.5, (lgn(r, 1.0) - e0) / span)
+        bind tx = gx + gw * t
+        bind col = tl_kind_col(lg(r, 2.0, "data"))
+        px_vline(tx, y + 22.0, 16.0, col, sel(i == sel_i, 1.0, 0.55))
+        bind i = i + 1.0
+    }
+    bind hx = gx
+    if n >= 2.0 { bind hx = gx + gw * (lgn(list_get(rows, sel_i), 1.0) - e0) / span } else { bind hx = gx + gw * 0.5 }
+    g_tri(hx - 6.0, y + 8.0, hx + 6.0, y + 8.0, hx, y + 18.0, C_YELLOW)
+    px_vline(hx, y + 18.0, 26.0, C_YELLOW, 0.8)
+    g_text(x + 8.0, y + 41.0, 10.0, C_TEXT_FAINT, fmt_date(e0) + " " + fmt_clock(e0))
+    g_text_r(x + w - 8.0, y + 41.0, 10.0, C_TEXT_FAINT, fmt_date(e1) + " " + fmt_clock(e1))
+    bind out = sel_i
+    if u_hot(x, y, w, 56.0) && u_pressed() { u_set_active("tl_drag") }
+    if u_active() == "tl_drag" && u_down() {
+        bind mx = u_mx()
+        bind best = 0.0
+        bind bd = 1000000.0
+        bind i = 0.0
+        while i < n {
+            bind t = sel(n < 2.0, 0.5, (lgn(list_get(rows, i), 1.0) - e0) / span)
+            bind d = abs(gx + gw * t - mx)
+            if d < bd {
+                bind bd = d
+                bind best = i
+            }
+            bind i = i + 1.0
+        }
+        bind out = best
+    }
+    return out
+}
+
+fn timeline_view(x, y, w, h) {
+    bind id = sel_id()
+    if id == "" { no_site_msg(x, y, w, h)  return 0.0 }
+    bind r = sel_row()
+    bind rows = tl_rows(id)
+    bind n = len(rows)
+    bind cx = x + 18.0
+    bind cw = w - 36.0
+    bind cy = y + 14.0
+    g_text(cx, cy, 16.0, C_TEXT_STRONG, "Timeline  -  " + lg(r, F_NAME, id))
+    bind stamp = info_get(id, "stamp_epoch", "")
+    bind drift = info_get(id, "drift_files", "0")
+    bind sub = sel(stamp == "", "no stamp yet", "stamped " + fmt_ago(to_number(stamp)) + " (" + info_get(id, "stamp_files", "0") + " files)") + "   |   " + drift + " drifted file" + sel(drift == "1", "", "s") + "   |   vault " + fmt_bytes(to_number(info_get(id, "vault_bytes", "0"))) + sel(lg(r, F_SENS, "0") == "1", "   |   encrypted", "")
+    g_text(cx, cy + 22.0, 11.0, sel(drift != "0" && drift != "", C_ORANGE, C_TEXT_DIM), sub)
+    tl_buttons(id, r, cx, cy + 44.0)
+    bind cy = cy + 86.0
+    if st_get("tl_for", "") != id {
+        st_set("tl_for", id)
+        st_set("tl_sel", n - 1.0)
+    }
+    if st_get("tl_follow", 0.0) > 0.5 {
+        st_set("tl_follow", 0.0)
+        st_set("tl_sel", n - 1.0)
+    }
+    bind sidx = clampf(st_get("tl_sel", n - 1.0), 0.0, max(0.0, n - 1.0))
+    bind sidx = tl_scrubber(cx, cy, cw, rows, sidx)
+    st_set("tl_sel", sidx)
+    bind cy = cy + 68.0
+    if n < 1.0 { return 0.0 }
+    # the chosen commit
+    bind c = list_get(rows, sidx)
+    bind kind = lg(c, 2.0, "data")
+    bind kc = tl_kind_col(kind)
+    px_rect(cx, cy, cw, 74.0, c_mix(C_BG_APP, kc, 0.07))
+    px_outline(cx, cy, cw, 74.0, kc, 0.55)
+    ds_brackets(cx, cy, cw, 74.0, 6.0, kc)
+    g_text(cx + 14.0, cy + 10.0, 14.0, C_TEXT_STRONG, "commit " + lg(c, 0.0, "") + "   " + kind)
+    g_text(cx + 14.0, cy + 30.0, 11.0, C_TEXT, fmt_date(lgn(c, 1.0)) + "  " + fmt_clock(lgn(c, 1.0)) + "   (" + fmt_ago(lgn(c, 1.0)) + ")")
+    g_text(cx + 14.0, cy + 48.0, 11.0, C_TEXT_DIM, files_txt(lg(c, 3.0, "0")) + " changed, " + fmt_bytes(lgn(c, 4.0)) + " stored   -   " + lg(c, 5.0, ""))
+    if u_button("tl_restore", cx + cw - 232.0, cy + 22.0, 218.0, 30.0, "Restore data to this point", c_rgb(237.0, 74.0, 55.0)) {
+        confirm_open("Restore data", "Stop " + lg(r, F_NAME, id) + ", put its data back as it was at commit " + lg(c, 0.0, "") + " (" + fmt_date(lgn(c, 1.0)) + " " + fmt_clock(lgn(c, 1.0)) + ") and start it again. Anything written after that moment is rolled back; the current state is committed first so this can be undone.", "restore", id, lg(c, 0.0, ""))
+        st_set("cf_ok", "Restore")
+    }
+    bind cy = cy + 88.0
+    u_section(cx, cy, cw, "COMMITS", ds_col("call"))
+    bind ly = cy + 20.0
+    bind lh = y + h - ly - 8.0
+    bind rh = 24.0
+    bind off = u_scroll_y("tl_list", cx, ly, cw, lh, n * rh + 4.0, st_get("tl_off", 0.0))
+    st_set("tl_off", off)
+    u_clip(cx, ly, cw, lh)
+    bind k = 0.0
+    while k < n {
+        bind ri = n - 1.0 - k
+        bind rr = list_get(rows, ri)
+        bind ry = ly + 2.0 + k * rh - off
+        if ry + rh >= ly && ry <= ly + lh {
+            bind hot = u_hot(cx, ry, cw - 12.0, rh - 2.0)
+            if ri == sidx { g_rect(cx, ry, cw - 12.0, rh - 2.0, C_SEL_ROW) }
+            else if hot { g_rect(cx, ry, cw - 12.0, rh - 2.0, C_HOVER_ROW) }
+            bind kcol = tl_kind_col(lg(rr, 2.0, "data"))
+            g_disc(cx + 12.0, ry + 11.0, 4.0, kcol)
+            g_text(cx + 26.0, ry + 5.0, 11.0, C_TEXT_DIM, lg(rr, 0.0, ""))
+            g_text(cx + 180.0, ry + 5.0, 11.0, C_TEXT, fmt_date(lgn(rr, 1.0)) + " " + fmt_clock(lgn(rr, 1.0)))
+            g_text(cx + 350.0, ry + 5.0, 11.0, kcol, lg(rr, 2.0, ""))
+            g_text_r(cx + 500.0, ry + 5.0, 11.0, C_TEXT_DIM, files_txt(lg(rr, 3.0, "0")))
+            g_text_fit(cx + 516.0, ry + 5.0, cw - 550.0, 11.0, C_TEXT_DIM, lg(rr, 5.0, ""))
+            if hot && u_pressed() { st_set("tl_sel", ri) }
+        }
+        bind k = k + 1.0
+    }
+    u_unclip()
+}
+
+# ── mail ─────────────────────────────────────────────────────────────────────
+fn mail_get(id, key, d) { return st_get("mail:" + id + ":" + key, d) }
+
+fn mail_view(x, y, w, h) {
+    bind id = sel_id()
+    if id == "" { no_site_msg(x, y, w, h)  return 0.0 }
+    bind r = sel_row()
+    bind cx = x + 18.0
+    bind cw = w - 36.0
+    bind cy = y + 14.0
+    g_text(cx, cy, 16.0, C_TEXT_STRONG, "Mail  -  " + lg(r, F_NAME, id))
+    g_text(cx, cy + 22.0, 11.0, C_TEXT_DIM, "Ling has no SMTP of its own: the site drops .txt files in mail_outbox and a watcher sends them.")
+    bind cy = cy + 54.0
+    bind bxw = (cw - 20.0) / 3.0
+    bind out = to_number(mail_get(id, "outbox", "0"))
+    bind sent = mail_get(id, "sent_today", "-")
+    bind wat = mail_get(id, "watcher", "none")
+    stat_tile(cx, cy, bxw, "QUEUED IN OUTBOX", num_str(out), sel(out > 0.0, ds_col("lit"), ds_col("ctl")))
+    stat_tile(cx + bxw + 10.0, cy, bxw, "SENT TODAY", sent, ds_col("call"))
+    stat_tile(cx + (bxw + 10.0) * 2.0, cy, bxw, "WATCHER", wat, sel(wat == "running", ds_col("ctl"), sel(wat == "none", ds_col("ink"), ds_col("asm"))))
+    bind cy = cy + 70.0
+    u_section(cx, cy, cw, "LAST SENT", ds_col("func"))
+    bind last = mail_get(id, "last", "")
+    px_rect(cx, cy + 22.0, cw, 28.0, c_rgb(10.0, 12.0, 16.0))
+    px_outline(cx, cy + 22.0, cw, 28.0, ds_col("ink"), 0.4)
+    g_text_fit(cx + 10.0, cy + 29.0, cw - 20.0, 11.0, sel(last == "", C_TEXT_FAINT, C_GREEN), sel(last == "", "nothing sent yet", last))
+    bind cy = cy + 66.0
+    u_section(cx, cy, cw, "OUTBOX FILL", ds_col("lit"))
+    hbar(cx, cy + 22.0, cw, 16.0, out / max(10.0, out), sel(out > 0.0, C_ORANGE, C_GREEN))
+    if wat == "none" { g_text(cx, cy + 50.0, 11.0, C_TEXT_FAINT, "This site has no mail watcher configured.") }
+    if wat == "stopped" && out > 0.0 { g_text(cx, cy + 50.0, 11.0, C_YELLOW, "Mail is queueing but the watcher is stopped. Restart the site to start its companion processes.") }
+}

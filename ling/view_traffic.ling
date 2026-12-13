@@ -1,0 +1,97 @@
+# view_traffic.ling - analytics for one site: request and bandwidth charts, status classes,
+# top lists, and the bandwidth share of every site on the machine.
+
+fn stat_tile(x, y, w, label, value, col) {
+    px_rect(x, y, w, 50.0, c_rgb(10.0, 12.0, 16.0))
+    px_outline(x, y, w, 50.0, col, 0.45)
+    ds_brackets(x, y, w, 50.0, 5.0, col)
+    g_text(x + 10.0, y + 8.0, 10.0, C_TEXT_DIM, label)
+    g_text(x + 10.0, y + 24.0, 17.0, C_TEXT_STRONG, value)
+}
+
+fn share_panel(x, y, w, cur) {
+    u_section(x, y, w, "BANDWIDTH SHARE - ALL SITES", ds_col("lit"))
+    bind rows = sites_rows()
+    bind tot = 0.0
+    bind i = 0.0
+    while i < len(rows) {
+        bind r = list_get(rows, i)
+        bind tot = tot + lgn(r, F_BIN) + lgn(r, F_BOUT)
+        bind i = i + 1.0
+    }
+    bind cy = y + 22.0
+    bind i = 0.0
+    while i < len(rows) {
+        bind r = list_get(rows, i)
+        bind b = lgn(r, F_BIN) + lgn(r, F_BOUT)
+        bind frac = sel(tot > 0.0, b / tot, 0.0)
+        bind isc = lg(r, F_ID, "") == cur
+        g_text_fit(x, cy + 3.0, 190.0, 11.0, sel(isc, C_TEXT_STRONG, C_TEXT), lg(r, F_NAME, ""))
+        hbar(x + 196.0, cy + 2.0, w - 196.0 - 150.0, 14.0, frac, c_pal(i))
+        g_text_r(x + w - 70.0, cy + 3.0, 11.0, C_TEXT, fmt_bytes(b))
+        g_text_r(x + w, cy + 3.0, 11.0, C_TEXT_DIM, fmt1(frac * 100.0) + " %")
+        bind cy = cy + 21.0
+        bind i = i + 1.0
+    }
+    return 22.0 + len(rows) * 21.0
+}
+
+fn traffic_view(x, y, w, h) {
+    bind id = sel_id()
+    if id == "" { no_site_msg(x, y, w, h)  return 0.0 }
+    bind r = sel_row()
+    bind off = u_scroll_y("tr_scroll", x, y, w, h, 990.0 + site_count() * 21.0, st_get("tr_off", 0.0))
+    st_set("tr_off", off)
+    u_clip(x, y, w, h)
+    bind cx = x + 18.0
+    bind cw = w - 52.0
+    bind cy = y + 14.0 - off
+    bind tw = (cw - 5.0 * 10.0) / 6.0
+    bind req = tr_series(id, 1.0, 180.0)
+    bind lat = tr_series(id, 8.0, 5.0)
+    bind c2 = l_sum(tr_series(id, 4.0, 180.0))
+    bind c3 = l_sum(tr_series(id, 5.0, 180.0))
+    bind c4 = l_sum(tr_series(id, 6.0, 180.0))
+    bind c5 = l_sum(tr_series(id, 7.0, 180.0))
+    stat_tile(cx, cy, tw, "REQUESTS", fmt_count(lgn(r, F_REQ)), ds_col("call"))
+    stat_tile(cx + (tw + 10.0), cy, tw, "REQ / MIN", num_str(floor(lgn(r, F_RPM))), ds_col("ctl"))
+    stat_tile(cx + (tw + 10.0) * 2.0, cy, tw, "RECEIVED", fmt_bytes(lgn(r, F_BIN)), ds_col("func"))
+    stat_tile(cx + (tw + 10.0) * 3.0, cy, tw, "SENT", fmt_bytes(lgn(r, F_BOUT)), ds_col("lit"))
+    stat_tile(cx + (tw + 10.0) * 4.0, cy, tw, "5XX ERRORS", fmt_count(lgn(r, F_ERR)), sel(lgn(r, F_ERR) > 0.0, ds_col("asm"), ds_col("ink")))
+    stat_tile(cx + (tw + 10.0) * 5.0, cy, tw, "LATENCY", sel(l_max(lat) > 0.0, num_str(floor(lat_avg(lat))) + " ms", "- ms"), ds_col("mod"))
+    bind cy = cy + 66.0
+    u_section(cx, cy, cw, "REQUESTS PER MINUTE - LAST 3 HOURS", ds_col("call"))
+    area_chart(cx, cy + 20.0, cw, 150.0, req, C_BLUE, "req/min", false)
+    bind cy = cy + 186.0
+    u_section(cx, cy, cw, "BANDWIDTH PER MINUTE", ds_col("lit"))
+    bw_chart(cx, cy + 20.0, cw, 150.0, tr_series(id, 2.0, 90.0), tr_series(id, 3.0, 90.0))
+    bind cy = cy + 186.0
+    u_section(cx, cy, cw, "RESPONSE CLASSES", ds_col("ctl"))
+    status_bar_chart(cx, cy + 22.0, cw, 18.0, c2, c3, c4, c5)
+    status_legend(cx, cy + 46.0, c2, c3, c4, c5)
+    bind cy = cy + 76.0
+    bind colw = (cw - 20.0) * 0.5
+    bind a = top_list(cx, cy, colw, id, "path", "TOP PATHS", ds_col("call"), 6.0)
+    top_list(cx + colw + 20.0, cy, colw, id, "ip", "TOP CLIENTS", ds_col("func"), 6.0)
+    bind cy = cy + a
+    top_list(cx, cy, colw, id, "host", "HOSTS", ds_col("ctl"), 4.0)
+    top_list(cx + colw + 20.0, cy, colw, id, "ua", "USER AGENTS", ds_col("mod"), 4.0)
+    bind cy = cy + 112.0
+    bind sh = share_panel(cx, cy, cw, id)
+    u_unclip()
+}
+
+fn lat_avg(l) {
+    bind n = 0.0
+    bind s = 0.0
+    bind i = 0.0
+    while i < len(l) {
+        if list_get(l, i) > 0.0 {
+            bind s = s + list_get(l, i)
+            bind n = n + 1.0
+        }
+        bind i = i + 1.0
+    }
+    if n < 0.5 { return 0.0 }
+    return s / n
+}

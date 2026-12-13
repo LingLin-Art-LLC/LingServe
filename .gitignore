@@ -1,0 +1,16 @@
+# build output and local state
+bin/
+cache/
+dist/
+.ling-build/
+engine/bin/
+engine/obj/
+tray/bin/
+tray/obj/
+screenshots/
+*.log
+NUL
+# one-off scripts for migrating one particular PC
+tools/switch_to_lingserve.ps1
+tools/undo_switch.ps1
+tools/add_nodes.ps1

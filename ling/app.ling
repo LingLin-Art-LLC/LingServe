@@ -1,0 +1,157 @@
+# app.ling - startup, the frame loop and the page layout.
+
+fn app_user_args() {
+    bind raw = plat_args()
+    bind out = []
+    bind past = false
+    bind i = 1.0
+    while i < len(raw) {
+        bind a = list_get(raw, i)
+        if past { bind out = list_push(out, a) }
+        else if a != "run" && !str_starts_with(a, "--") { bind past = true }
+        bind i = i + 1.0
+    }
+    return out
+}
+
+fn app_main() {
+    bind win_w = 1360.0
+    bind win_h = 820.0
+    bind args = app_user_args()
+    bind home_arg = ""
+    bind shot_at = 0.0 - 1.0
+    bind i = 0.0
+    while i < len(args) {
+        bind a = list_get(args, i)
+        bind nx = lg(args, i + 1.0, "")
+        if a == "--size" {
+            bind p = str_split(nx, "x")
+            if len(p) > 1.5 {
+                bind win_w = max(900.0, to_number(list_get(p, 0)))
+                bind win_h = max(560.0, to_number(list_get(p, 1)))
+            }
+        }
+        if a == "--home" { bind home_arg = nx }
+        if a == "--shot" { bind shot_at = to_number(nx) }
+        if a == "--name" { st_set("shot_name", nx) }
+        if a == "--tab" { st_set("tab", to_number(nx)) }
+        if a == "--site" { st_set("sel_site", nx) }
+        if a == "--act" { st_set("t_act", nx) }
+        if a == "--add" { st_set("t_add", nx) }
+        if a == "--export" { st_set("t_export", nx) }
+        if a == "--modal" { st_set("t_modal", nx) }
+        if a == "--act-at" { st_set("t_at", to_number(nx)) }
+        if a == "--ev-level" { st_set("ev_lvl", to_number(nx)) }
+        if a == "--drive" {
+            st_set("fake_on", 1.0)
+            bind evs = str_split(nx, ";")
+            bind ei = 0.0
+            while ei < len(evs) {
+                bind f4 = str_split(list_get(evs, ei), ",")
+                if len(f4) >= 4.0 {
+                    st_lpush("dv_f", to_number(list_get(f4, 0)))
+                    st_lpush("dv_x", to_number(list_get(f4, 1)))
+                    st_lpush("dv_y", to_number(list_get(f4, 2)))
+                    st_lpush("dv_d", to_number(list_get(f4, 3)))
+                }
+                bind ei = ei + 1.0
+            }
+        }
+        bind i = i + 1.0
+    }
+    home_init(home_arg)
+    open_window(win_w, win_h, "LingServe", 1.0)
+    px_flat()
+    st_set("app_root", app_find_root())
+    bind f = font_load(p_join(app_root(), "assets/font.ttf"))
+    if f < 0.0 { bind f = font_load("assets/font.ttf") }
+    if f < 0.0 { bind f = font_load("../assets/font.ttf") }
+    bind uf = font_load(p_join(app_root(), "assets/fonts/DaemonSans.ttf"))
+    if uf < 0.0 { bind uf = font_load("assets/fonts/DaemonSans.ttf") }
+    if f >= 0.0 && uf >= 0.0 { font_fallback(f, uf, 0.88) }
+    st_set("font", f)
+    st_set("side_w", 250.0)
+    st_set("status", "Ready")
+    model_refresh(true)
+    status("LingServe - state at " + st_get("home", ""))
+    bind frame = 0.0
+    bind t_prev = time_now()
+    while (window_is_open() || key_down("escape")) && st_get("quit", 0.0) < 0.5 {
+        st_set("frame", frame)
+        px_theme(0.0)
+        u_begin()
+        model_refresh(false)
+        bind overlay = st_get("menu_open", 0.0 - 1.0) >= 0.0 || st_get("modal", "") != "" || st_get("cb_open", "") != ""
+        st_set("blk", sel(overlay, 1.0, 0.0))
+        draw_frame()
+        menu_bar()
+        draw_floating()
+        st_set("blk", 0.0)
+        bind act = menu_overlay()
+        if act != "" { do_action(act) }
+        modal_overlay()
+        combo_overlay()
+        if !overlay { keyboard() }
+        u_end()
+        present()
+        bind now = time_now()
+        st_set("frame_ms", (now - t_prev) * 1000.0)
+        bind t_prev = now
+        bind frame = frame + 1.0
+        if frame == st_get("t_at", 30.0) { app_test_hooks() }
+        if shot_at > 0.0 && frame == shot_at {
+            plat_screenshot(st_get("shot_name", "lingserve"))
+            st_set("quit", 1.0)
+        }
+    }
+}
+
+# test hooks: run the same code paths the menus use, minus the native dialogs
+fn app_test_hooks() {
+    bind d = st_get("t_add", "")
+    if d != "" { cmd_send("add", [p_norm(d)]) }
+    bind acts = str_split(st_get("t_act", ""), ";")
+    bind i = 0.0
+    while i < len(acts) {
+        bind a = list_get(acts, i)
+        if a != "" { do_action(a) }
+        bind i = i + 1.0
+    }
+    bind ex = st_get("t_export", "")
+    if ex != "" && sel_id() != "" { cmd_send("export", [sel_id(), p_norm(ex)]) }
+    bind m = st_get("t_modal", "")
+    if m != "" { modal_open(m) }
+}
+
+fn draw_page(tab, x, y, w, h) {
+    if tab == 0.0 { all_sites_view(x, y, w, h) }
+    else if tab == 1.0 { overview_view(x, y, w, h) }
+    else if tab == 2.0 { traffic_view(x, y, w, h) }
+    else if tab == 3.0 { console_view(x, y, w, h) }
+    else if tab == 4.0 { events_view(x, y, w, h) }
+    else if tab == 5.0 { timeline_view(x, y, w, h) }
+    else if tab == 6.0 { mail_view(x, y, w, h) }
+    else { config_view(x, y, w, h) }
+}
+
+fn draw_frame() {
+    bind W = get_width()
+    bind H = get_height()
+    g_rect(0.0, 0.0, W, H, C_BG_APP)
+    bind top = MENU_H
+    bind bottom = H - STATUS_H
+    bind sw = clampf(st_get("side_w", 250.0), SIDE_MIN, W * 0.4)
+    side_panel(0.0, top, sw, bottom - top)
+    bind hot = u_hot(sw - 3.0, top, 6.0, bottom - top)
+    if hot && u_pressed() { u_set_active("side_resize") }
+    if u_active() == "side_resize" && u_down() { st_set("side_w", clampf(u_mx(), SIDE_MIN, W * 0.4)) }
+    if hot || u_active() == "side_resize" { g_rect(sw - 1.0, top, 2.0, bottom - top, C_SEL) }
+    bind w = W - sw
+    tabs_row(sw, top, w)
+    bind by = top + TABS_H
+    bind bh = engine_banner(sw, by, w)
+    bind vy = by + bh
+    draw_page(st_get("tab", 0.0), sw, vy, w, bottom - vy)
+    status_bar()
+    return 0.0
+}

@@ -1,0 +1,219 @@
+# charts.ling - line-art charts in the LingStationX idiom: dark well, ink outline, accent colour with
+# a hatch fill, ROYGBIV only for meaning.
+
+# last n values of traffic column k (1 req, 2 in, 3 out, 4 2xx, 5 3xx, 6 4xx, 7 5xx, 8 avg_ms), oldest first
+fn tr_series(id, k, n) {
+    bind rows = st_get("tr:" + id, [])
+    bind m = len(rows)
+    bind out = []
+    bind start = m - n
+    bind i = start
+    while i < m {
+        if i < 0.0 { bind out = list_push(out, 0.0) } else { bind out = list_push(out, lgn(list_get(rows, i), k)) }
+        bind i = i + 1.0
+    }
+    return out
+}
+fn l_max(l) {
+    bind m = 0.0
+    bind i = 0.0
+    while i < len(l) {
+        if list_get(l, i) > m { bind m = list_get(l, i) }
+        bind i = i + 1.0
+    }
+    return m
+}
+fn l_sum(l) {
+    bind s = 0.0
+    bind i = 0.0
+    while i < len(l) {
+        bind s = s + list_get(l, i)
+        bind i = i + 1.0
+    }
+    return s
+}
+# a "nice" axis maximum
+fn nice_max(v) {
+    if v <= 4.0 { return 4.0 }
+    bind p = 1.0
+    while p * 10.0 <= v { bind p = p * 10.0 }
+    if v <= p * 2.0 { return p * 2.0 }
+    if v <= p * 5.0 { return p * 5.0 }
+    return p * 10.0
+}
+
+fn chart_well(x, y, w, h) {
+    px_rect(x, y, w, h, c_rgb(10.0, 12.0, 16.0))
+    px_outline(x, y, w, h, ds_col("ink"), 0.5)
+}
+
+# area chart with grid and axis labels. unit is appended to the labels
+fn area_chart(x, y, w, h, vals, col, unit, fmtbytes) {
+    chart_well(x, y, w, h)
+    bind n = len(vals)
+    bind mx = nice_max(l_max(vals))
+    bind gx = x + 46.0
+    bind gw = w - 54.0
+    bind gy = y + 8.0
+    bind gh = h - 20.0
+    bind k = 0.0
+    while k <= 4.0 {
+        bind ly = gy + gh - gh * k / 4.0
+        px_hline(gx, ly, gw, ds_col("ink"), sel(k == 0.0, 0.5, 0.18))
+        bind lab = sel(fmtbytes, fmt_bytes(mx * k / 4.0), fmt_count(mx * k / 4.0))
+        g_text_r(gx - 5.0, ly - 6.0, 10.0, C_TEXT_DIM, lab)
+        bind k = k + 1.0
+    }
+    if n < 2.0 { return 0.0 }
+    bind step = gw / (n - 1.0)
+    bind px = gx
+    bind py = gy + gh
+    bind i = 0.0
+    while i < n {
+        bind v = list_get(vals, i)
+        bind bh = gh * v / mx
+        bind cx = gx + i * step
+        bind cy = gy + gh - bh
+        if bh > 0.5 { px_rect(cx - step * 0.5, cy, max(1.0, step), bh, col, 0.22) }
+        if i > 0.0 { px_line(px, py, cx, cy, col, 0.95) }
+        bind px = cx
+        bind py = cy
+        bind i = i + 1.0
+    }
+    ds_hatch(gx, gy, gw, gh, col, 45.0, 6.0, 0.06)
+    g_text(gx + 2.0, y + h - 12.0, 10.0, C_TEXT_FAINT, num_str(n) + " min ago")
+    g_text_r(gx + gw, y + h - 12.0, 10.0, C_TEXT_FAINT, "now " + unit)
+}
+
+# two series as paired bars (in = blue, out = green)
+fn bw_chart(x, y, w, h, a, b) {
+    chart_well(x, y, w, h)
+    bind n = len(a)
+    bind mx = nice_max(max(l_max(a), l_max(b)))
+    bind gx = x + 58.0
+    bind gw = w - 66.0
+    bind gy = y + 8.0
+    bind gh = h - 20.0
+    bind k = 0.0
+    while k <= 4.0 {
+        bind ly = gy + gh - gh * k / 4.0
+        px_hline(gx, ly, gw, ds_col("ink"), sel(k == 0.0, 0.5, 0.18))
+        g_text_r(gx - 5.0, ly - 6.0, 10.0, C_TEXT_DIM, fmt_bytes(mx * k / 4.0))
+        bind k = k + 1.0
+    }
+    if n < 1.0 { return 0.0 }
+    bind step = gw / n
+    bind bw = max(1.0, step * 0.42)
+    bind i = 0.0
+    while i < n {
+        bind cx = gx + i * step
+        bind ha = gh * list_get(a, i) / mx
+        bind hb = gh * list_get(b, i) / mx
+        if ha > 0.4 { px_rect(cx, gy + gh - ha, bw, ha, C_BLUE, 0.85) }
+        if hb > 0.4 { px_rect(cx + bw, gy + gh - hb, bw, hb, C_GREEN, 0.85) }
+        bind i = i + 1.0
+    }
+    px_rect(x + w - 118.0, y + 8.0, 8.0, 8.0, C_BLUE)
+    g_text(x + w - 106.0, y + 6.0, 10.0, C_TEXT_DIM, "in")
+    px_rect(x + w - 80.0, y + 8.0, 8.0, 8.0, C_GREEN)
+    g_text(x + w - 68.0, y + 6.0, 10.0, C_TEXT_DIM, "out")
+}
+
+# a bare polyline in a bxw (panels)
+fn spark(x, y, w, h, vals, col) {
+    px_rect(x, y, w, h, c_rgb(10.0, 12.0, 16.0))
+    px_outline(x, y, w, h, ds_col("ink"), 0.4)
+    bind n = len(vals)
+    if n < 2.0 { return 0.0 }
+    bind mx = max(1.0, l_max(vals))
+    bind step = (w - 4.0) / (n - 1.0)
+    bind px = x + 2.0
+    bind py = y + h - 2.0 - (h - 4.0) * list_get(vals, 0.0) / mx
+    bind i = 1.0
+    while i < n {
+        bind cx = x + 2.0 + i * step
+        bind cy = y + h - 2.0 - (h - 4.0) * list_get(vals, i) / mx
+        px_line(px, py, cx, cy, col, 0.95)
+        px_line(px, py + 1.0, cx, cy + 1.0, col, 0.3)
+        bind px = cx
+        bind py = cy
+        bind i = i + 1.0
+    }
+}
+
+# horizontal proportion bar with hatch
+fn hbar(x, y, w, h, frac, col) {
+    px_rect(x, y, w, h, c_rgb(10.0, 12.0, 16.0))
+    px_outline(x, y, w, h, ds_col("ink"), 0.4)
+    bind fw = (w - 2.0) * clampf(frac, 0.0, 1.0)
+    if fw > 0.5 {
+        px_rect(x + 1.0, y + 1.0, fw, h - 2.0, col, 0.55)
+        ds_hatch(x + 1.0, y + 1.0, fw, h - 2.0, col, 45.0, 4.0, 0.35)
+    }
+}
+
+# stacked status-class bar: values 2xx 3xx 4xx 5xx
+fn status_bar_chart(x, y, w, h, c2, c3, c4, c5) {
+    bind tot = c2 + c3 + c4 + c5
+    px_rect(x, y, w, h, c_rgb(10.0, 12.0, 16.0))
+    px_outline(x, y, w, h, ds_col("ink"), 0.5)
+    if tot < 0.5 { return 0.0 }
+    bind cx = x + 1.0
+    bind cols = [C_GREEN, C_BLUE, C_YELLOW, C_RED]
+    bind vals = [c2, c3, c4, c5]
+    bind i = 0.0
+    while i < 4.0 {
+        bind sw = (w - 2.0) * list_get(vals, i) / tot
+        if sw > 0.4 {
+            px_rect(cx, y + 1.0, sw, h - 2.0, list_get(cols, i), 0.8)
+            bind cx = cx + sw
+        }
+        bind i = i + 1.0
+    }
+}
+fn status_legend(x, y, c2, c3, c4, c5) {
+    bind names = ["2xx", "3xx", "4xx", "5xx"]
+    bind cols = [C_GREEN, C_BLUE, C_YELLOW, C_RED]
+    bind vals = [c2, c3, c4, c5]
+    bind cx = x
+    bind i = 0.0
+    while i < 4.0 {
+        px_rect(cx, y + 2.0, 8.0, 8.0, list_get(cols, i))
+        bind lab = list_get(names, i) + "  " + fmt_count(list_get(vals, i))
+        g_text(cx + 12.0, y, 11.0, C_TEXT, lab)
+        bind cx = cx + 22.0 + g_text_w(11.0, lab) + 14.0
+        bind i = i + 1.0
+    }
+}
+
+# ranked list from top_<id>.tsv rows of one kind
+fn top_list(x, y, w, id, kind, title, col, maxrows) {
+    u_section(x, y, w, title, col)
+    bind rows = st_get("top:" + id, [])
+    bind cy = y + 18.0
+    bind best = 0.0
+    bind i = 0.0
+    while i < len(rows) {
+        bind r = list_get(rows, i)
+        if lg(r, 0.0, "") == kind && lgn(r, 2.0) > best { bind best = lgn(r, 2.0) }
+        bind i = i + 1.0
+    }
+    bind shown = 0.0
+    bind i = 0.0
+    while i < len(rows) {
+        bind r = list_get(rows, i)
+        if lg(r, 0.0, "") == kind && shown < maxrows {
+            bind frac = sel(best > 0.0, lgn(r, 2.0) / best, 0.0)
+            px_rect(x, cy, w, 18.0, col, 0.07)
+            px_rect(x, cy, w * frac, 18.0, col, 0.16)
+            g_text_fit(x + 6.0, cy + 3.0, w - 120.0, 11.0, C_TEXT, lg(r, 1.0, ""))
+            g_text_r(x + w - 70.0, cy + 3.0, 11.0, C_TEXT_STRONG, fmt_count(lgn(r, 2.0)))
+            g_text_r(x + w - 6.0, cy + 3.0, 11.0, C_TEXT_DIM, fmt_bytes(lgn(r, 3.0)))
+            bind cy = cy + 20.0
+            bind shown = shown + 1.0
+        }
+        bind i = i + 1.0
+    }
+    if shown < 0.5 { g_text(x + 6.0, cy + 2.0, 11.0, C_TEXT_FAINT, "no data yet") }
+    return 20.0 * maxrows + 28.0
+}
